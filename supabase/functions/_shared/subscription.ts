@@ -1,3 +1,8 @@
+import {
+  hasVerifiedGoogleOAuthIdentity,
+  validateRegistrationEmail,
+} from './emailValidation.ts';
+
 export interface SubscriptionRow {
   id?: string | null;
   user_id?: string | null;
@@ -235,6 +240,20 @@ export async function ensureTrialSubscription(
 
   if (requireVerifiedEmail && !authUserResult.user.email_confirmed_at) {
     console.log('ensureTrialSubscription: email not verified yet, trial deferred', { userId });
+    return 'ineligible';
+  }
+
+  // Defense-in-depth: akun yang dibuat memakai email temporary/disposable/tidak
+  // terverifikasi tidak berhak mendapat free trial 7 hari.
+  const emailValidation = validateRegistrationEmail(authUserResult.user.email, {
+    verifiedGoogleOAuth: hasVerifiedGoogleOAuthIdentity(authUserResult.user),
+    allowInternalWhitelist: true,
+  });
+  if (!emailValidation.valid) {
+    console.warn('ensureTrialSubscription: disallowed email domain blocked from trial', {
+      userId,
+      reason: emailValidation.reason,
+    });
     return 'ineligible';
   }
 

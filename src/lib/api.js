@@ -1,6 +1,7 @@
 // API utility functions for idCashier
 import { supabase } from '@/lib/supabaseClient';
 import { computeReturnStatus, computeReturnedQtyBySaleItemId } from '@/lib/returnsCalculations';
+import { validateRegistrationEmail } from '@/lib/emailValidation';
 
 // Helper function to handle API responses
 const handleResponse = async (response) => {
@@ -185,8 +186,13 @@ export const authAPI = {
 
   register: async (name, email, password, role = 'owner') => {
     try {
+      const emailValidation = validateRegistrationEmail(email);
+      if (!emailValidation.valid) {
+        throw new Error(emailValidation.message);
+      }
+
       // Normalize email on client side
-      const normalizedEmail = email.trim().toLowerCase();
+      const normalizedEmail = emailValidation.normalizedEmail;
 
       // Log registration attempt
       console.log(`Attempting registration via Edge Function for: ${normalizedEmail}`);

@@ -1482,6 +1482,9 @@ export const translations = {
     noAuthToken: 'No authentication token found. Please log in again.',
     logoUpdatedDesc: 'Store logo updated successfully.',
     logoRemovedDesc: 'Store logo removed successfully.',
+    invalidRegistrationEmailTitle: 'Email tidak sah / Invalid Email',
+    invalidRegistrationEmailDesc: 'Invalid email. Temporary, spam, or unverified email domains are not allowed. Please use a major phone-verified email provider (Gmail, Yahoo, Outlook/Hotmail, iCloud, Zoho, etc.).',
+    allowedEmailProvidersHint: 'Use a major phone-verified email (Gmail, Yahoo, Outlook/Hotmail, iCloud, Zoho, etc.). Temporary/spam emails are blocked.',
   },
   id: {
     help: 'Bantuan',
@@ -2940,6 +2943,9 @@ export const translations = {
     verificationSuccessDesc: 'Email Anda telah terverifikasi. Silakan masuk.',
     prioritySupport: 'Dukungan prioritas',
     loginAgain: 'Silakan masuk kembali untuk melanjutkan.',
+    invalidRegistrationEmailTitle: 'Email tidak sah / Invalid Email',
+    invalidRegistrationEmailDesc: 'Email tidak sah. Email sementara (temporary), spam, atau tidak terverifikasi tidak diperbolehkan. Gunakan penyedia email besar yang memerlukan verifikasi nomor telepon (Gmail, Yahoo, Outlook/Hotmail, iCloud, Zoho, dll.).',
+    allowedEmailProvidersHint: 'Gunakan email besar terverifikasi nomor telepon (Gmail, Yahoo, Outlook/Hotmail, iCloud, Zoho, dll.). Email sementara/spam diblokir.',
   },
   zh: {
     help: '帮助',
@@ -4377,6 +4383,9 @@ export const translations = {
     prioritySupport: '优先支持',
     time: '时间',
     requiredColumns: '必需列：',
+    invalidRegistrationEmailTitle: '邮箱无效 / Email tidak sah / Invalid Email',
+    invalidRegistrationEmailDesc: '邮箱无效。不允许使用临时、垃圾或未验证的邮箱，请使用需要手机号验证的主流邮箱（Gmail、Yahoo、Outlook/Hotmail、iCloud、QQ、163 等）。',
+    allowedEmailProvidersHint: '请使用需要手机号验证的主流邮箱（Gmail、Yahoo、Outlook/Hotmail、iCloud、QQ、163 等），临时邮箱将被拦截。',
   }
 };
 

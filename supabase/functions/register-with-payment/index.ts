@@ -2,6 +2,12 @@
 import "jsr:@supabase/functions-js@2.5.0/edge-runtime.d.ts";
 import { createClient } from '@supabase/supabase-js';
 import { createHash } from "node:crypto";
+import {
+  buildInvalidEmailErrorPayload,
+  hasVerifiedGoogleOAuthIdentity,
+  normalizeEmail,
+  validateRegistrationEmail,
+} from '../_shared/emailValidation.ts';
 
 // CORS headers for Supabase Edge Functions
 const corsHeaders = {
@@ -470,6 +476,59 @@ Deno.serve(async (req) => {
           status: 400
         }
       );
+    }
+
+    // Strict email provider validation (block temporary/disposable/spam emails)
+    let verifiedGoogleOAuth = false;
+    const normalizedUserEmail = normalizeEmail(userData.email);
+    if (isOAuthUser && oauthUserId) {
+      try {
+        const supabaseCheck = createSupabaseClient();
+        const { data: authUserData } = await supabaseCheck.auth.admin.getUserById(oauthUserId);
+        verifiedGoogleOAuth =
+          hasVerifiedGoogleOAuthIdentity(authUserData?.user) &&
+          normalizeEmail(authUserData?.user?.email) === normalizedUserEmail;
+      } catch (oauthCheckErr) {
+        logger.warn('Failed to verify OAuth identity for email check', oauthCheckErr);
+      }
+    }
+
+    const userEmailValidation = validateRegistrationEmail(userData.email, {
+      verifiedGoogleOAuth,
+      allowInternalWhitelist: true,
+    });
+    if (!userEmailValidation.valid) {
+      logger.warn('Blocked disallowed registration email in register-with-payment', {
+        email: userData.email,
+        reason: userEmailValidation.reason,
+      });
+      return new Response(
+        JSON.stringify(buildInvalidEmailErrorPayload(userEmailValidation)),
+        {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          status: 400
+        }
+      );
+    }
+
+    if (paymentData.customerEmail) {
+      const paymentEmailValidation = validateRegistrationEmail(paymentData.customerEmail, {
+        verifiedGoogleOAuth,
+        allowInternalWhitelist: true,
+      });
+      if (!paymentEmailValidation.valid) {
+        logger.warn('Blocked disallowed customer email in register-with-payment', {
+          email: paymentData.customerEmail,
+          reason: paymentEmailValidation.reason,
+        });
+        return new Response(
+          JSON.stringify(buildInvalidEmailErrorPayload(paymentEmailValidation)),
+          {
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+            status: 400
+          }
+        );
+      }
     }
 
     logger.info('Processing registration with payment', {

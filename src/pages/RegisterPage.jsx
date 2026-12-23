@@ -10,14 +10,19 @@ import LanguageSelector from '@/components/LanguageSelector';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/components/ui/use-toast';
-import { Mail, Lock, User, Eye, EyeOff } from 'lucide-react';
+import { Mail, Lock, User, Eye, EyeOff, AlertTriangle } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import PaymentMethodSelector from '@/components/PaymentMethodSelector';
 import GoogleOAuthButton, { performGoogleOAuth } from '@/components/GoogleOAuthButton';
+import {
+  INVALID_EMAIL_ERROR_CODE,
+  validateRegistrationEmail,
+} from '@/lib/emailValidation';
 
 export default function RegisterPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [emailError, setEmailError] = useState(null);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -37,6 +42,45 @@ export default function RegisterPage() {
   // Use the custom logo.png file
   const logoUrl = "/logo.png";
 
+  const showInvalidEmailToast = (validation) => {
+    toast({
+      title: `${validation.titleId || 'Email tidak sah'} / ${validation.titleEn || 'Invalid email'}`,
+      description: (
+        <div className="space-y-1.5 mt-1">
+          <p className="font-medium">{validation.messageId}</p>
+          <p className="text-xs opacity-90">{validation.messageEn}</p>
+        </div>
+      ),
+      variant: 'destructive',
+      duration: 8000,
+    });
+  };
+
+  const handleEmailChange = (value) => {
+    setEmail(value);
+    const trimmed = String(value || '').trim();
+    if (!trimmed) {
+      setEmailError(null);
+      return;
+    }
+    const atIndex = trimmed.indexOf('@');
+    const domainPart = atIndex >= 0 ? trimmed.slice(atIndex + 1) : '';
+    if (emailError || (atIndex > 0 && domainPart.includes('.') && !domainPart.endsWith('.'))) {
+      const validation = validateRegistrationEmail(trimmed);
+      setEmailError(validation.valid ? null : validation);
+    }
+  };
+
+  const handleEmailBlur = () => {
+    const trimmed = String(email || '').trim();
+    if (!trimmed) {
+      setEmailError(null);
+      return;
+    }
+    const validation = validateRegistrationEmail(trimmed);
+    setEmailError(validation.valid ? null : validation);
+  };
+
   const handleFormSubmit = (e) => {
     e.preventDefault();
 
@@ -45,6 +89,14 @@ export default function RegisterPage() {
       return;
     }
 
+    const emailValidation = validateRegistrationEmail(email);
+    if (!emailValidation.valid) {
+      setEmailError(emailValidation);
+      showInvalidEmailToast(emailValidation);
+      return;
+    }
+
+    setEmailError(null);
     setAuthMethod('email');
     if (isPaymentMode) {
       setIsPaymentModalOpen(true);
@@ -63,8 +115,17 @@ export default function RegisterPage() {
   };
 
   const processRegistration = async (paymentMethodCode = null) => {
+    const emailValidation = validateRegistrationEmail(email);
+    if (!emailValidation.valid) {
+      setEmailError(emailValidation);
+      showInvalidEmailToast(emailValidation);
+      return;
+    }
+
+    setEmailError(null);
     setIsLoading(true);
     try {
+      const normalizedEmail = emailValidation.normalizedEmail;
       if (isPaymentMode) {
         // Payment Flow: register via auth-register directly for consistency
         let user;
@@ -80,7 +141,7 @@ export default function RegisterPage() {
           },
           body: JSON.stringify({
             name,
-            email,
+            email: normalizedEmail,
             password,
             role: 'owner',
             skipTrial: true,
@@ -97,10 +158,22 @@ export default function RegisterPage() {
         }
 
         if (!registrationResponse.ok) {
+          if (registrationData.code === INVALID_EMAIL_ERROR_CODE) {
+            const serverValidation = {
+              valid: false,
+              titleId: registrationData.titleId || 'Email tidak sah',
+              titleEn: registrationData.titleEn || 'Invalid email',
+              messageId: registrationData.errorId || registrationData.error,
+              messageEn: registrationData.errorEn || registrationData.error,
+            };
+            setEmailError(serverValidation);
+            showInvalidEmailToast(serverValidation);
+            return;
+          }
           // Handle already registered: try login
           const msg = registrationData.error || registrationData.message || '';
           if (msg.toLowerCase().includes('already')) {
-            const loginResult = await login(email, password);
+            const loginResult = await login(normalizedEmail, password);
             if (loginResult.success && loginResult.user) {
               user = loginResult.user;
             } else {
@@ -113,7 +186,7 @@ export default function RegisterPage() {
           if (registrationData.user && registrationData.user.id) {
             user = registrationData.user;
           } else if (registrationData.userId) {
-            user = { id: registrationData.userId, email, name, role: 'owner' };
+            user = { id: registrationData.userId, email: normalizedEmail, name, role: 'owner' };
           } else {
             throw new Error('Registration succeeded but user data is invalid. Please try logging in.');
           }
@@ -127,7 +200,7 @@ export default function RegisterPage() {
             paymentAmount: parseInt(planPrice, 10),
             productDetails: planName,
             customerVaName: name,
-            email: email,
+            email: normalizedEmail,
             userId: user.id,
             // Gunakan metode yang dipilih user. Jika tidak ada (seharusnya tidak terjadi
             // karena user memilih dari PaymentMethodSelector), biarkan kosong agar
@@ -147,7 +220,7 @@ export default function RegisterPage() {
 
           localStorage.setItem('pendingRegistration', JSON.stringify({
             name,
-            email,
+            email: normalizedEmail,
             password,
             planDuration: duration,
             merchantOrderId: paymentData.merchantOrderId,
@@ -166,7 +239,6 @@ export default function RegisterPage() {
         // IMPORTANT:
         // - Use Supabase Auth signUp (anon key) so Supabase sends confirmation email automatically.
         // - Then call auth-register ONLY to sync into public.users and create trial subscription.
-        const normalizedEmail = String(email || '').trim().toLowerCase();
         const siteUrl =
           (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
             ? window.location.origin
@@ -217,6 +289,18 @@ export default function RegisterPage() {
 
         const syncJson = await syncRes.clone().json().catch(() => ({}));
         if (!syncRes.ok) {
+          if (syncJson.code === INVALID_EMAIL_ERROR_CODE) {
+            const serverValidation = {
+              valid: false,
+              titleId: syncJson.titleId || 'Email tidak sah',
+              titleEn: syncJson.titleEn || 'Invalid email',
+              messageId: syncJson.errorId || syncJson.error,
+              messageEn: syncJson.errorEn || syncJson.error,
+            };
+            setEmailError(serverValidation);
+            showInvalidEmailToast(serverValidation);
+            return;
+          }
           throw new Error(syncJson.error || syncJson.message || `Failed to prepare account (${syncRes.status})`);
         }
 
@@ -330,13 +414,44 @@ export default function RegisterPage() {
                       id="email"
                       type="email"
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="pl-10 bg-white/10 border-white/20 text-white placeholder:text-white/50"
+                      onChange={(e) => handleEmailChange(e.target.value)}
+                      onBlur={handleEmailBlur}
+                      aria-invalid={!!emailError}
+                      className={`pl-10 bg-white/10 text-white placeholder:text-white/50 ${
+                        emailError
+                          ? 'border-red-400 focus-visible:ring-red-400'
+                          : 'border-white/20'
+                      }`}
                       placeholder={t('emailPlaceholder')}
                       required
                       disabled={isLoading}
                     />
                   </div>
+                  {emailError ? (
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-red-300/80 bg-red-950/75 p-3 text-xs text-red-50 shadow-sm"
+                    >
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 text-red-300 shrink-0 mt-0.5" />
+                        <div className="space-y-1">
+                          <p className="font-semibold text-red-200">
+                            {emailError.titleId || 'Email tidak sah'} — {emailError.titleEn || 'Invalid email'}
+                          </p>
+                          <p className="leading-relaxed text-red-50/95">
+                            {emailError.messageId}
+                          </p>
+                          <p className="leading-relaxed text-red-100/85 border-t border-red-300/25 pt-1">
+                            {emailError.messageEn}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-white/70">
+                      {t('allowedEmailProvidersHint')}
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-2">

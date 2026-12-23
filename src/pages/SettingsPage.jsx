@@ -24,6 +24,7 @@ import ThermalReceiptDesigner from '@/components/ThermalReceiptDesigner';
 import HPPSettings from '@/components/HPPSettings';
 import { supabase } from '@/lib/supabaseClient';
 import { usersAPI, customersAPI, storeSettingsAPI } from '@/lib/api';
+import { validateRegistrationEmail } from '@/lib/emailValidation';
 import { useReactToPrint } from 'react-to-print';
 import { useHPP } from '@/contexts/HPPContext';
 
@@ -120,8 +121,23 @@ const SettingsPage = ({ user, onUserUpdate, navigationParams }) => {
 
   const handleUpdateEmail = async () => {
     if (!email || email === authUser.email) return;
+    const emailValidation = validateRegistrationEmail(email);
+    if (!emailValidation.valid) {
+      toast({
+        title: `${emailValidation.titleId} / ${emailValidation.titleEn}`,
+        description: (
+          <div className="space-y-1.5 mt-1">
+            <p className="font-medium">{emailValidation.messageId}</p>
+            <p className="text-xs opacity-90">{emailValidation.messageEn}</p>
+          </div>
+        ),
+        variant: 'destructive',
+        duration: 8000,
+      });
+      return;
+    }
     try {
-      const { error } = await supabase.auth.updateUser({ email: email });
+      const { error } = await supabase.auth.updateUser({ email: emailValidation.normalizedEmail });
       if (error) throw error;
       toast({ 
         title: t('success'), 

@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient.js';
+import { validateRegistrationEmail } from './emailValidation.js';
 
 /**
  * MCP Register Client for handling user registration through the auth-register Edge Function
@@ -29,10 +30,15 @@ class MCPRegisterClient {
         throw new Error('Name, email, and password are required');
       }
 
+      const emailValidation = validateRegistrationEmail(userData.email);
+      if (!emailValidation.valid) {
+        throw new Error(emailValidation.message);
+      }
+
       // Build request body - include skipTrial and isPriceCardRegistration flags if provided
       const requestBody = {
         name: userData.name,
-        email: userData.email,
+        email: emailValidation.normalizedEmail,
         password: userData.password,
         role: userData.role || 'owner',
         tenant_id: userData.tenant_id
@@ -96,6 +102,11 @@ class MCPRegisterClient {
         throw new Error('Name, email, and password are required');
       }
 
+      const emailValidation = validateRegistrationEmail(userData.email);
+      if (!emailValidation.valid) {
+        throw new Error(emailValidation.message);
+      }
+
       // Call the auth-register Edge Function with trial days
       const response = await fetch(`${this.baseUrl}/functions/v1/auth-register`, {
         method: 'POST',
@@ -105,7 +116,7 @@ class MCPRegisterClient {
         },
         body: JSON.stringify({
           name: userData.name,
-          email: userData.email,
+          email: emailValidation.normalizedEmail,
           password: userData.password,
           role: userData.role || 'owner',
           tenant_id: userData.tenant_id

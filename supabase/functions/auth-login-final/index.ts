@@ -4,6 +4,11 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from '@supabase/supabase-js'
 import { getCorsHeaders } from '../_shared/cors.ts'
 import { ensureTrialSubscription, getEffectiveSubscription, isSubscriptionActive } from '../_shared/subscription.ts'
+import {
+  buildInvalidEmailErrorPayload,
+  hasVerifiedGoogleOAuthIdentity,
+  validateRegistrationEmail,
+} from '../_shared/emailValidation.ts'
 
 Deno.serve(async (req) => {
   const origin = req.headers.get('origin') || '';
@@ -156,6 +161,25 @@ Deno.serve(async (req) => {
 
     if (userError) {
       if (userError.code === 'PGRST116') {
+        // Prevent direct supabase.auth.signUp() bypass using temporary/unverified email domains.
+        // Existing users already have rows in public.users and are unaffected.
+        if (!isWhitelistAccount) {
+          const emailValidation = validateRegistrationEmail(normalizedEmail, {
+            verifiedGoogleOAuth: hasVerifiedGoogleOAuthIdentity(authData.user),
+            allowInternalWhitelist: true,
+          });
+          if (!emailValidation.valid) {
+            console.warn('Blocked profile auto-creation for disallowed email on login:', {
+              email: normalizedEmail,
+              reason: emailValidation.reason,
+            });
+            return new Response(
+              JSON.stringify(buildInvalidEmailErrorPayload(emailValidation)),
+              { headers: corsHeaders, status: 403 }
+            )
+          }
+        }
+
         const { data: newUserData, error: insertError } = await supabaseAdmin
           .from('users')
           .insert([{

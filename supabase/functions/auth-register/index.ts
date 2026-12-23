@@ -11,6 +11,12 @@ import {
     parseStoredDate,
     toDateOnly,
 } from '../_shared/subscription.ts';
+import {
+    buildInvalidEmailErrorPayload,
+    hasVerifiedGoogleOAuthIdentity,
+    normalizeEmail,
+    validateRegistrationEmail,
+} from '../_shared/emailValidation.ts';
 
 // Pemanggil anonim (alur signup email) hanya boleh menautkan akun yang baru
 // saja dibuat. Lihat canLinkFreshSignup().
@@ -137,6 +143,8 @@ Deno.serve(async (req) => {
             );
         }
 
+        const normalizedEmail = normalizeEmail(email);
+
         // Alur price-card berhenti sebelum trial; flag ini hanya "routing hint",
         // bukan penentu durasi (durasi selalu dari server).
         const isPaidFlow = isPriceCardRegistration || skipTrial;
@@ -177,12 +185,14 @@ Deno.serve(async (req) => {
         const isSessionCandidate = looksLikeJwt && bearerToken !== anonKey;
 
         let tokenUserId: string | null = null;
+        let tokenAuthUser: any = null;
         if (isSessionCandidate) {
             const { data: tokenUserResult, error: tokenError } = await supabase.auth.getUser(bearerToken);
             if (tokenError || !tokenUserResult?.user) {
                 console.warn('Bearer is not a valid session, falling back to payment/signup checks:', tokenError?.message);
             } else {
                 tokenUserId = tokenUserResult.user.id;
+                tokenAuthUser = tokenUserResult.user;
             }
         }
 
@@ -244,6 +254,55 @@ Deno.serve(async (req) => {
             userId = requestedUserId;
         }
 
+        // ------------------------------------------------------------------
+        // Validasi domain email (blokir temporary/disposable/spam email).
+        // Hanya mengizinkan penyedia email besar yang memerlukan verifikasi
+        // nomor telepon, kecuali akun lama yang sudah ada di public.users
+        // atau identitas Google OAuth asli yang terverifikasi server.
+        // ------------------------------------------------------------------
+        const { data: existingPublicByEmail } = await supabase
+            .from('users')
+            .select('id')
+            .eq('email', normalizedEmail)
+            .maybeSingle();
+
+        let existingPublicByUserId: { id: string } | null = null;
+        if (userId && !existingPublicByEmail) {
+            const { data: existingById } = await supabase
+                .from('users')
+                .select('id')
+                .eq('id', userId)
+                .maybeSingle();
+            existingPublicByUserId = existingById;
+        }
+
+        const isExistingPublicAccount = Boolean(existingPublicByEmail || existingPublicByUserId);
+
+        if (!isExistingPublicAccount) {
+            const verifiedGoogleOAuth =
+                hasVerifiedGoogleOAuthIdentity(tokenAuthUser) &&
+                normalizeEmail(tokenAuthUser?.email) === normalizedEmail;
+            const emailValidation = validateRegistrationEmail(normalizedEmail, {
+                verifiedGoogleOAuth,
+                allowInternalWhitelist: true,
+            });
+
+            if (!emailValidation.valid) {
+                console.warn('Blocked disallowed registration email in auth-register:', {
+                    email: normalizedEmail,
+                    reason: emailValidation.reason,
+                    domain: emailValidation.domain,
+                });
+                return new Response(
+                    JSON.stringify(buildInvalidEmailErrorPayload(emailValidation)),
+                    {
+                        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+                        status: 400,
+                    }
+                );
+            }
+        }
+
         // If userId is NOT resolved above, we need to create the auth user
         if (!userId) {
             if (!password) {
@@ -257,11 +316,7 @@ Deno.serve(async (req) => {
             }
 
             // First check if user already exists in public users table (linked to Auth)
-            const { data: existingPublicUser } = await supabase
-                .from('users')
-                .select('id')
-                .eq('email', email.toLowerCase().trim())
-                .maybeSingle();
+            const existingPublicUser = existingPublicByEmail;
 
             if (existingPublicUser) {
                 console.log('User found in public records, using existing ID:', existingPublicUser.id);
