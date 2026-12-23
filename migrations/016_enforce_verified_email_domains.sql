@@ -18,6 +18,7 @@ CREATE OR REPLACE FUNCTION public.is_allowed_registration_email(p_email text)
 RETURNS boolean
 LANGUAGE plpgsql
 IMMUTABLE
+SET search_path = ''
 AS $$
 DECLARE
   v_email text;
@@ -151,8 +152,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.hook_block_unverified_email_domains(event jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
+SET search_path = ''
 AS $$
 DECLARE
   v_email text;
@@ -184,4 +184,5 @@ $$;
 GRANT USAGE ON SCHEMA public TO supabase_auth_admin;
 GRANT EXECUTE ON FUNCTION public.is_allowed_registration_email(text) TO supabase_auth_admin;
 GRANT EXECUTE ON FUNCTION public.hook_block_unverified_email_domains(jsonb) TO supabase_auth_admin;
+REVOKE EXECUTE ON FUNCTION public.is_allowed_registration_email(text) FROM authenticated, anon, public;
 REVOKE EXECUTE ON FUNCTION public.hook_block_unverified_email_domains(jsonb) FROM authenticated, anon, public;
